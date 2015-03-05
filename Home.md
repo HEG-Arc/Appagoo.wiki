@@ -1,0 +1,80 @@
+Continuous integration
+----------------------
+
+We use Travis-ci to run our integration. After the build succeed, travis send a notification to the server in order to launch the deployment process.
+
+Manually update
+***************
+
+To manually update the server, you can run (need to be in sudoers):
+
+``/home/micorr/deploy.sh 1``
+
+Deployment script
+*****************
+Put the following script in /home/micorr::
+
+ #/usr/bin/sh
+ 
+ sudo su micorr <<'EOF'
+ source /home/micorr/.virtualenvs/micorr/bin/postactivate
+ /usr/bin/git pull
+ /home/micorr/.virtualenvs/micorr/bin/python manage.py migrate --settings=config --configuration=Development
+ /home/micorr/.virtualenvs/micorr/bin/python manage.py collectstatic --noinput --settings=config --configuration=Development
+ sudo service apache2 reload
+ EOF
+ out=$(cat /tmp/deploy.out)
+ error=$(cat /tmp/deploy.error)
+ wget --post-data="out=$out&error=$error" --append-output='/tmp/deploy.out' --output-document='-' http://micorr-dev.ig.he-arc.ch/dev/pull/$1/
+ echo "All done for build $1!"
+
+Updates
+-------
+
+This should be automated! But until it's done you can follow these steps...
+
+#. Log on the server as user *micorr*
+#. Activate the virtual environment: ``workon micorr``
+#. Pull the current version from GitHub: ``git pull``
+#. If needed, run the migrations: ``./manage.py migrate``
+#. If needed, collect static files: ``./manage.py collectstatic``
+#. Reload Apache: ``sudo service apache2 reload``
+
+Apache
+------
+
+To deploy MiCorr, you need a WSGI compliant server. We choose to use Apache with mod_wsgi.
+
+First install Apache2 and mod_wsgi
+
+``apt-get install libapache2-mod-wsgi``
+
+Configure Apache (``/etc/apache2/sites-available``)::
+
+ #### MICORR ####
+ WSGIDaemonProcess micorr processes=2 threads=15 display-name=%{GROUP} python-path=/home/micorr/MiCorr/micorr:/home/micorr/.virtualenvs/micorr/lib/python2.7/site-packages
+ WSGIProcessGroup micorr
+ WSGIScriptAlias / /home/micorr/MiCorr/micorr/wsgi.py
+ <Directory /home/micorr/MiCorr/micorr>
+    <Files wsgi.py>
+        Order allow,deny
+        allow from all
+        #Require all granted
+    </Files>
+ </Directory>
+ ################
+
+Add environment variables to Apache (``/etc/apache2/envvars``)::
+
+ #### MICORR ####
+ export MICORR_DATABASE_URL=postgres://micorr:<PASSWORD>@localhost/micorr
+ export MICORR_SECRET_KEY=<KEY>
+ export DJANGO_SETTINGS_MODULE=config
+ export DJANGO_CONFIGURATION=Production
+ ################
+
+Reload
+
+``/etc/init.d/apache2 reload``
+
+That's it ;-)
